@@ -1,0 +1,12 @@
+{
+  "domain_id": "common_base",
+  "display_name": "SWRA共通基礎ルール",
+  "description": "全SWRA帳票に共通適用する曖昧表現・数値境界・単位・異常系対称性・未確定表記の基盤レビュー規則",
+  "keywords": [],
+  "is_default": true,
+  "allowed_causes": [
+    "内容確認・Contents Confirmation",
+    "要件定義の不備・Inadequate Requirement Definition",
+    "記述ミス・Miswriting"
+  ]
+}

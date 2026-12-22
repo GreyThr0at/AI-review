@@ -1,0 +1,12 @@
+{
+  "domain_id": "memory_mgmt",
+  "display_name": "メモリ管理",
+  "description": "RAM/ROM/EEPROM配置・境界アライメント・不揮発データ書込み保護・チェックサム整合性専門スキル",
+  "keywords": ["メモリ", "RAM", "ROM", "EEPROM", "Flash", "不揮発", "memory"],
+  "is_default": false,
+  "allowed_causes": [
+    "内容確認・Contents Confirmation",
+    "要件定義の不備・Inadequate Requirement Definition",
+    "記述ミス・Miswriting"
+  ]
+}

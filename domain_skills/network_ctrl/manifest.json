@@ -1,0 +1,12 @@
+{
+  "domain_id": "network_ctrl",
+  "display_name": "ネットワーク制御",
+  "description": "CAN/EtherCAT通信周期・タイムアウト・Bus-Off復帰・CRC/Aliveカウンタ専門スキル",
+  "keywords": ["ネットワーク", "通信", "CAN", "EtherCAT", "RTEX", "network", "comm"],
+  "is_default": false,
+  "allowed_causes": [
+    "内容確認・Contents Confirmation",
+    "要件定義の不備・Inadequate Requirement Definition",
+    "記述ミス・Miswriting"
+  ]
+}

@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI帳票レビューシステム V2 (SWRA)</title>
+    <!-- [SWI一時無効化：将来ログ解析対応時に復元] <title>AI帳票レビューシステム V2 (SWRA / SWI)</title> -->
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header class="app-header">
+        <div class="header-inner">
+            <div class="brand">
+                <span class="brand-badge">V2</span>
+                <div>
+                    <h1>AI帳票自動レビューシステム</h1>
+                    <p class="subtitle">SWRA仕様書（Domain Skill + レイアウト検査）対応</p>
+                    <!-- [SWI一時無効化：将来ログ解析対応時に復元] <p class="subtitle">SWRA仕様書（Domain Skill + レイアウト検査）・SWI成績書（ログ照合）対応</p> -->
+                </div>
+            </div>
+            <div class="header-actions">
+                <button id="thinkingToggle" class="thinking-toggle thinking-on" onclick="toggleThinkingMode()" title="AI思考モード: ON（クリックでOFF）" aria-label="AI思考モード: オン">
+                    <span class="bulb-icon" aria-hidden="true">💡</span>
+                    <span class="thinking-label">思考モード</span>
+                </button>
+                <nav class="tab-nav">
+                    <button class="tab-btn active" data-tab="upload" onclick="switchTab('upload')">レビュー実行</button>
+                    <button class="tab-btn" data-tab="history" onclick="switchTab('history')">レビュー履歴</button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- ================= レビュー実行タブ ================= -->
+        <section id="tab-upload" class="tab-content active">
+            <div id="currentReviewNumber" class="review-number-banner" style="display:none;"></div>
+
+            <div id="uploadControls" class="upload-controls">
+                <div class="card">
+                    <div class="card-header">
+                        <h2>1. レビュー対象帳票の選択</h2>
+                        <span class="badge-muted">.xlsx / .xlsm / .csv / .tsv</span>
+                    </div>
+                    <div id="uploadArea" class="drop-zone">
+                        <div class="drop-icon">📄</div>
+                        <div class="drop-title">ここに帳票ファイルをドラッグ＆ドロップ、またはクリックして選択</div>
+                        <div class="drop-desc">SWRA仕様書は自動で業務Domainが推定されます（手動で複数選択可）。</div>
+                        <!-- [SWI一時無効化：将来ログ解析対応時に復元] SWI成績書はログzipの紐付けが可能です。 -->
+                        <input type="file" id="fileInput" multiple accept=".xlsx,.xlsm,.csv,.tsv" style="display:none" onchange="handleFileSelect(event)">
+                    </div>
+
+                    <div id="fileList" class="file-list" style="display:none;">
+                        <h3>選択中の帳票</h3>
+                        <ul id="fileListItems" class="file-list-items"></ul>
+                    </div>
+
+                    <div class="schedule-row">
+                        <label for="scheduleModeSelect" class="schedule-label">実行タイミング：</label>
+                        <select id="scheduleModeSelect" class="schedule-select" onchange="setScheduleMode(this.value)">
+                            <option value="immediate">即時実行（通常モード）</option>
+                            <option value="night_window">夜間ウィンドウ実行（22:00〜08:00 自動一時停止・断点保存）</option>
+                        </select>
+                        <span id="nightWindowHint" class="schedule-hint">夜間ウィンドウ中は高スループット並列制御・朝08:00で自動断点保存されます</span>
+                    </div>
+
+                    <div class="action-bar">
+                        <button id="reviewBtn" class="btn btn-primary btn-lg" onclick="startReview()" disabled>
+                            AIレビュー開始
+                        </button>
+                        <span id="reviewBtnHint" class="review-btn-hint">レビュー対象のファイルを選択してください</span>
+                    </div>
+                </div>
+
+                <!-- 既存V1互換: ReviewRecordからのオンライン臨時Skill生成 -->
+                <details class="card collapsible-card">
+                    <summary class="collapsible-summary">
+                        <span>＋ 過去の ReviewRecord から臨時スキルセットを作成（任意・V1互換機能）</span>
+                    </summary>
+                    <div class="collapsible-body">
+                        <div id="skillMakerArea" class="drop-zone drop-zone-compact">
+                            <div class="drop-title">過去の指摘票（ReviewRecord .xlsx）をドロップまたはクリック</div>
+                            <div class="drop-desc">SWRAの常設Domain Skillに加え、案件固有の過去指摘票から一時スキルを生成できます。</div>
+                            <input type="file" id="skillRecordInput" multiple accept=".xlsx,.xlsm" style="display:none" onchange="handleSkillRecordSelect(event)">
+                        </div>
+                        <ul id="skillRecordFileList" class="file-list-items compact-list"></ul>
+                        <div class="skill-maker-actions">
+                            <button id="skillGenBtn" class="btn btn-secondary" onclick="startSkillGeneration()" disabled>スキルセット作成</button>
+                            <button id="cancelSkillGenBtn" class="btn btn-danger" onclick="cancelSkillGeneration()" style="display:none;">生成キャンセル</button>
+                        </div>
+                    </div>
+                </details>
+            </div>
+
+            <!-- スキル生成進捗（レビューロック中も表示維持） -->
+            <div id="skillGenProgress" class="card progress-card" style="display:none;">
+                <div class="progress-header">
+                    <span id="skillGenStatusText" class="progress-status">スキル生成中...</span>
+                    <span id="skillGenCount" class="progress-count"></span>
+                </div>
+                <div id="skillGenReviewNumber" class="review-number-sub" style="display:none;"></div>
+                <div class="progress-bar-track">
+                    <div id="skillGenFill" class="progress-bar-fill" style="width:0%"></div>
+                </div>
+                <ul id="skillGenCategories" class="skill-gen-categories"></ul>
+            </div>
+
+            <!-- レビュー進捗マイルストーン -->
+            <div id="milestoneProgress" class="card progress-card" style="display:none;">
+                <div class="milestone-header">
+                    <div class="milestone-title-group">
+                        <span class="milestone-spinner" aria-hidden="true"></span>
+                        <span class="milestone-status-text">AIレビュー準備中...</span>
+                        <span id="parallelBadge" class="parallel-badge" style="display:none;"></span>
+                        <span id="fileProgressLabel" class="file-progress-label" style="display:none;"></span>
+                    </div>
+                    <button id="cancelReviewBtn" class="btn btn-danger btn-small" onclick="cancelCurrentReview()" style="display:none;">レビューをキャンセル</button>
+                </div>
+                <div class="progress-bar-track">
+                    <div id="skillProgressFill" class="progress-bar-fill" style="width:0%"></div>
+                </div>
+                <div id="skillMilestones" class="skill-milestones"></div>
+            </div>
+
+            <!-- レビュー結果表示 -->
+            <div id="reviewResult" class="card result-card" style="display:none;">
+                <div class="result-header">
+                    <div>
+                        <h2>レビュー指摘一覧</h2>
+                        <div id="resultStats" class="result-stats"></div>
+                    </div>
+                    <div class="download-actions">
+                        <button id="downloadRecordBtn" class="btn btn-primary" onclick="downloadRecordExcel()" style="display:none;" disabled>
+                            📥 【管理L5】日本語版 Excel ダウンロード
+                        </button>
+                        <button id="downloadRecordBtnCn" class="btn btn-secondary" onclick="downloadRecordExcelCn()" style="display:none;" disabled>
+                            📥 【管理L5】中国語版 Excel ダウンロード
+                        </button>
+                    </div>
+                </div>
+
+                <div id="fileDownloads" class="file-downloads" style="display:none;"></div>
+
+                <div class="filter-bar">
+                    <button class="filter-btn active" data-filter="all" onclick="filterPoints('all')">全て</button>
+                    <button class="filter-btn" data-filter="未対応" onclick="filterPoints('未対応')">未対応</button>
+                    <button class="filter-btn" data-filter="対応完了" onclick="filterPoints('対応完了')">対応完了</button>
+                    <button class="filter-btn" data-filter="修正不要" onclick="filterPoints('修正不要')">修正不要</button>
+                    <button class="filter-btn" data-filter="誤指摘" onclick="filterPoints('誤指摘')">誤指摘</button>
+                </div>
+
+                <div id="pointsList" class="points-list"></div>
+            </div>
+        </section>
+
+        <!-- ================= 履歴タブ ================= -->
+        <section id="tab-history" class="tab-content">
+            <div class="card">
+                <div class="history-header">
+                    <div>
+                        <h2>レビュー履歴・実行中タスク</h2>
+                        <p class="subtitle">完了済みセッション・実行中・夜間待機／一時停止タスクを確認できます</p>
+                    </div>
+                    <div class="history-header-actions">
+                        <button id="exportDbXlsxBtn" class="btn btn-primary" onclick="exportDbXlsx()">
+                            📊 DBデータ出力 (.xlsx)
+                        </button>
+                        <button class="btn btn-secondary" onclick="loadHistory()">更新</button>
+                    </div>
+                </div>
+                <div id="historyList" class="history-list">
+                    <p class="empty-message">履歴がありません</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- アップロード中オーバーレイ -->
+    <div id="loadingOverlay" class="loading-overlay" style="display:none;">
+        <div class="loading-box">
+            <div class="loading-spinner"></div>
+            <div id="loadingText" class="loading-text">処理中...</div>
+        </div>
+    </div>
+
+    <!-- トーストコンテナ -->
+    <div id="toastContainer" class="toast-container"></div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
